@@ -10,7 +10,7 @@ using Random = Oxide.Core.Random;
 
 namespace Oxide.Plugins
 {
-    [Info("Auto Lock", "birthdates", "2.4.8")]
+    [Info("Auto Lock", "birthdates", "2.4.9")]
     [Description("Automatically adds a codelock to a lockable entity with a set pin")]
     public class AutoLock : RustPlugin
     {
@@ -85,6 +85,7 @@ namespace Oxide.Plugins
                 {
                     code.whitelistPlayers.Add(player.userID);
                 }
+
                 using (var flags = code.StartSetFlags(BaseEntity.FlagsUpdateMode.SendNetworkUpdate))
                 {
                     flags.Set(BaseEntity.Flags.Locked, true);
@@ -165,7 +166,8 @@ namespace Oxide.Plugins
 
         private static bool HasCodeLock(BasePlayer player)
         {
-            return player.IPlayer.HasPermission(PermissionItemBypass) || player.inventory.FindItemByItemID(1159991980) != null;
+            return player.IPlayer.HasPermission(PermissionItemBypass) ||
+                   player.inventory.FindItemByItemID(1159991980) != null;
         }
 
         private static void TakeCodeLock(BasePlayer player)
@@ -227,51 +229,43 @@ namespace Oxide.Plugins
         {
             lang.RegisterMessages(new Dictionary<string, string>
             {
-                {"CodeAdded", "Codelock placed with code {0}."},
-                {"Disabled", "You have disabled auto locks."},
-                {"Enabled", "You have enabled auto locks."},
-                {"HideEnabled", "You have hidden auto lock notifications."},
-                {"HideDisabled", "You have shown auto lock notifications."},
-                {"CodeUpdated", "Your new code is {0}."},
-                {"InvalidCode", "Please enter a valid 4-digit code, e.g. /autolock code 1234"},
-                {"NoPermission", "You don't have permission."},
-                {"InvalidArgs", "/{0} code <1234>|toggle|hide"},
-                {"RaidBlocked", "The codelock wasn't automatically locked due to you being raid blocked!"},
-                {"CombatBlocked", "The codelock wasn't automatically locked due to you being combat blocked!"}
+                { "CodeAdded", "Codelock placed with code {0}." },
+                { "Disabled", "You have disabled auto locks." },
+                { "Enabled", "You have enabled auto locks." },
+                { "HideEnabled", "You have hidden auto lock notifications." },
+                { "HideDisabled", "You have shown auto lock notifications." },
+                { "CodeUpdated", "Your new code is {0}." },
+                { "InvalidCode", "Please enter a valid 4-digit code, e.g. /autolock code 1234" },
+                { "NoPermission", "You don't have permission." },
+                { "InvalidArgs", "/{0} code <1234>|toggle|hide" },
+                { "RaidBlocked", "The codelock wasn't automatically locked due to you being raid blocked!" },
+                { "CombatBlocked", "The codelock wasn't automatically locked due to you being combat blocked!" }
             }, this);
         }
 
         public class ConfigFile
         {
-            [JsonProperty("Disabled Items (Prefabs)")]
-            public List<string> Disabled;
-
-            [JsonProperty("No Escape")] public NoEscapeSettings NoEscapeSettings;
-
-            public static ConfigFile DefaultConfig()
+            [JsonProperty("Disabled Items (Prefabs)", ObjectCreationHandling = ObjectCreationHandling.Replace)]
+            public List<string> Disabled = new List<string>
             {
-                return new ConfigFile
-                {
-                    Disabled = new List<string>
-                    {
-                        "assets/prefabs/deployable/large wood storage/box.wooden.large.prefab"
-                    },
-                    NoEscapeSettings = new NoEscapeSettings
-                    {
-                        BlockCombat = true,
-                        BlockRaid = true
-                    }
-                };
-            }
+                "assets/prefabs/deployable/large wood storage/box.wooden.large.prefab"
+            };
+
+            [JsonProperty("No Escape")] public NoEscapeSettings NoEscapeSettings = new NoEscapeSettings();
+
+            public string ToJson() => JsonConvert.SerializeObject(this);
+
+            public Dictionary<string, object> ToDictionary() =>
+                JsonConvert.DeserializeObject<Dictionary<string, object>>(ToJson());
         }
 
         public class NoEscapeSettings
         {
             [JsonProperty("Block Auto Lock whilst in Combat?")]
-            public bool BlockCombat;
+            public bool BlockCombat = true;
 
             [JsonProperty("Block Auto Lock whilst Raid Blocked?")]
-            public bool BlockRaid;
+            public bool BlockRaid = true;
         }
 
         private void SaveData()
@@ -282,13 +276,28 @@ namespace Oxide.Plugins
         protected override void LoadConfig()
         {
             base.LoadConfig();
-            _config = Config.ReadObject<ConfigFile>();
-            if (_config == null) LoadDefaultConfig();
+            try
+            {
+                _config = Config.ReadObject<ConfigFile>();
+                if (_config == null) throw new JsonException();
+                _config.Disabled ??= new List<string>();
+                _config.NoEscapeSettings ??= new NoEscapeSettings();
+                if (!_config.ToDictionary().Keys.SequenceEqual(Config.ToDictionary(x => x.Key, x => x.Value).Keys))
+                {
+                    PrintWarning("Configuration appears to be outdated; updating and saving");
+                    SaveConfig();
+                }
+            }
+            catch
+            {
+                PrintWarning($"Configuration file {Name}.json is invalid; using defaults");
+                LoadDefaultConfig();
+            }
         }
 
         protected override void LoadDefaultConfig()
         {
-            _config = ConfigFile.DefaultConfig();
+            _config = new ConfigFile();
             PrintWarning("Default configuration has been loaded.");
         }
 
